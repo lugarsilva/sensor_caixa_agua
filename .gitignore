@@ -1,0 +1,22 @@
+__pycache__/
+*.pyc
+*.db
+/.vscode/
+/.pio/
+
+# Credenciais e secrets
+secrets.h
+*.secret
+config.h
+
+# Arquivos de build do Arduino
+build/
+*.hex
+*.bin
+
+# Arquivos temporários
+*.tmp
+*.bak
+
+# Configurações do Arduino IDE
+preferences.txt
