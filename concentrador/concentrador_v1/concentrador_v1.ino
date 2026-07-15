@@ -1,31 +1,10 @@
 /*
 * ============================================================
-*  CONCENTRADOR DE NÍVEL DE ÁGUA - ETAPA 2 (v8 - NRF24L01+ + Tópicos por Sensor)
+*  CONCENTRADOR DE NÍVEL DE ÁGUA - ETAPA 2 (v10 - Debug Completo)
 *  ESP32 38 pinos + NRF24L01+ PA LNA + Wi-Fi + MQTT + Telegram + LittleFS
 *  
-*  MUDANÇAS PRINCIPAIS:
-*  - Tópico de leitura dinâmico: casa/caixa_agua/leitura/{sensorId}
-*  - Fila offline (LittleFS) agora identifica o sensor_id para publicar no tópico correto
-*  - Substituído ESP-NOW por NRF24L01+ PA LNA (canal fixo 76)
-*  - ZERO CONFLITO com canal do roteador Wi-Fi
-*  - Novos nomes de tags JSON mais claros
-*  - Suporta múltiplos sensores (até 6 pipes)
-*  - Usa Hardware SPI (pinos padrão do ESP32)
-*  
-*  PINAGEM NRF24L01+ (Hardware SPI):
-*    CE   → GPIO 4
-*    CSN  → GPIO 5  (ou 5, conforme sua montagem)
-*    SCK  → GPIO 18 (Hardware SPI)
-*    MOSI → GPIO 23 (Hardware SPI)
-*    MISO → GPIO 19 (Hardware SPI)
-*    VCC  → 3.3V (com capacitor 47-100µF!)
-*    GND  → GND
-*  
-*  BIBLIOTECAS NECESSÁRIAS:
-*    - RF24 (por TMRh20)
-*    - PubSubClient (por Nick O'Leary)
-*    - ArduinoJson (por Benoit Blanchon)
-*    - UniversalTelegramBot (por Brian Lough)
+*  CORREÇÃO CRÍTICA: DEFAULT_ALTURA_MAX_CM ajustado de 0.97 para 97.0
+*  DEBUG: Logs detalhados em todos os cálculos e recebimento de config.
 * ============================================================
 */
 #include "secrets.h"  // ← Importa as credenciais do arquivo separado
@@ -43,7 +22,6 @@
 // ============================================================
 //  CONFIGURAÇÕES DE REDE
 // ============================================================
-
 const char* MQTT_CLIENT_ID = "concentrador_agua";
 
 const char* MQTT_TOPIC_BASE_LEITURA = "casa/caixa_agua/leitura";
@@ -66,7 +44,7 @@ const uint8_t ENDERECOS_SENSORES[][6] = { "SNS01", "SNS02", "SNS03" };
 const int NUM_SENSORES_ESPERADOS = 3;
 
 // ============================================================
-//  CONFIGURAÇÕES PADRÃO DA CAIXA
+//  CONFIGURAÇÕES PADRÃO DA CAIXA (Fortlev 1000L)
 // ============================================================
 const uint32_t DEFAULT_SLEEP_TIME_SEC = 15;
 const uint8_t  DEFAULT_NUM_LEITURAS   = 5;
@@ -74,13 +52,14 @@ const uint8_t  DEFAULT_NUM_LEITURAS   = 5;
 // 0 = Retangular, 1 = Cilíndrica Perfeita, 2 = Cônica (Tronco de Cone)
 const int      DEFAULT_FORMATO        = 2; 
 
-const float    DEFAULT_LARGURA_CM           = 100.0;  // utilizado somente no formato 0 = retangular
-const float    DEFAULT_COMPRIMENTO_CM       = 100.0;  // utilizado somente no formato 0 = retangular
-const float    DEFAULT_DIAMETRO_SUPERIOR_CM = 151.0;  // Boca da caixa (mais larga)
+const float    DEFAULT_LARGURA_CM           = 100.0;  // formato 0
+const float    DEFAULT_COMPRIMENTO_CM       = 100.0;  // formato 0
+const float    DEFAULT_DIAMETRO_SUPERIOR_CM = 152.0;  // Boca da caixa (mais larga)
 const float    DEFAULT_DIAMETRO_INFERIOR_CM = 116.0;  // Base da caixa (mais estreita)
 
-const float    DEFAULT_ALTURA_MAX_CM  = 0.97;  // Sensor → Fundo (caixa vazia)
-const float    DEFAULT_ALTURA_MIN_CM  = 30.0;  // Sensor → Água (caixa cheia)
+// ✅ CORREÇÃO CRÍTICA: 97.0 cm (não 0.97)
+const float    DEFAULT_ALTURA_MAX_CM  = 97.0;  // Sensor → Fundo (caixa vazia)
+const float    DEFAULT_ALTURA_MIN_CM  = 31.0;  // Sensor → Água (caixa cheia, com folga da boia)
 
 const float STATUS_CHEIA_PCT  = 90.0;
 const float STATUS_NORMAL_PCT = 50.0;
@@ -151,6 +130,7 @@ void setupLittleFS();
 void setupNRF24();
 CaixaPerfil carregarPerfil(uint8_t sensorId);
 void salvarPerfil(const CaixaPerfil &perfil);
+void imprimirPerfil(const CaixaPerfil &perfil); // NOVO: Debug
 float calcularVolumeLitros(float distanciaCm, const CaixaPerfil &perfil);
 float calcularPercentual(float distanciaCm, const CaixaPerfil &perfil);
 String determinarStatus(float distanciaCm, const CaixaPerfil &perfil);
@@ -169,39 +149,60 @@ void checkTimeSync();
 // ============================================================
 void mqttCallback(char* topic, byte* payload, unsigned int length) {
   String topicStr = String(topic);
+  Serial.printf("\n[MQTT] ✅ Mensagem recebida em: %s\n", topicStr.c_str());
+  
   if (topicStr == MQTT_TOPIC_CONFIG) {
     JsonDocument doc;
-    if (deserializeJson(doc, payload, length)) return;
+    if (deserializeJson(doc, payload, length)) {
+      Serial.println("[MQTT] ❌ Erro ao fazer parse do JSON");
+      return;
+    }
     
     uint8_t sensorId = doc["sensorId"] | 0;
-    if (sensorId == 0) return;
+    if (sensorId == 0) {
+      Serial.println("[MQTT] ❌ ERRO: sensorId obrigatório!");
+      return;
+    }
     
+    Serial.printf("[MQTT] Configurando sensor %d...\n", sensorId);
     CaixaPerfil perfil = carregarPerfil(sensorId);
     
     if (doc.containsKey("formato"))             perfil.formato             = doc["formato"];
     if (doc.containsKey("larguraCm"))           perfil.larguraCm           = doc["larguraCm"];
     if (doc.containsKey("comprimentoCm"))       perfil.comprimentoCm       = doc["comprimentoCm"];
     if (doc.containsKey("diametroSuperiorCm"))  perfil.diametroSuperiorCm  = doc["diametroSuperiorCm"];
-    if (doc.containsKey("diametroInferiorCm"))  perfil.diametroInferiorCm  = doc["diametroInferiorCm"]; // NOVO
+    if (doc.containsKey("diametroInferiorCm"))  perfil.diametroInferiorCm  = doc["diametroInferiorCm"];
     if (doc.containsKey("alturaMaxCm"))         perfil.alturaMaxCm         = doc["alturaMaxCm"];
     if (doc.containsKey("alturaMinCm"))         perfil.alturaMinCm         = doc["alturaMinCm"];
     if (doc.containsKey("sleepTimeSec"))        perfil.sleepTimeSec        = doc["sleepTimeSec"].as<uint32_t>();
     if (doc.containsKey("numLeituras"))         perfil.numLeituras         = doc["numLeituras"].as<uint8_t>();
     
+    Serial.println("[MQTT] Novo perfil recebido:");
+    imprimirPerfil(perfil);
+    
     salvarPerfil(perfil);
+    Serial.println("[NVS] ✅ Perfil salvo com sucesso no NVS!\n");
   }
 }
 
 void setupWiFi() {
+  Serial.print("[WIFI] Conectando a ");
+  Serial.println(WIFI_SSID);
   WiFi.mode(WIFI_STA);
   WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
   int tentativas = 0;
   while (WiFi.status() != WL_CONNECTED && tentativas < 30) {
     delay(500);
+    Serial.print(".");
     tentativas++;
   }
   if (WiFi.status() == WL_CONNECTED) {
+    Serial.println(" OK!");
+    Serial.print("[WIFI] IP: ");
+    Serial.println(WiFi.localIP());
     configTime(GMT_OFFSET_SEC, DAYLIGHT_OFFSET_SEC, NTP_SERVER);
+  } else {
+    Serial.println(" FALHA!");
   }
 }
 
@@ -210,6 +211,7 @@ bool checkWiFi() {
   if (now - lastWiFiCheck < WIFI_CHECK_INTERVAL) return WiFi.status() == WL_CONNECTED;
   lastWiFiCheck = now;
   if (WiFi.status() != WL_CONNECTED) {
+    Serial.println("[WIFI] Reconectando...");
     WiFi.disconnect();
     WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
     int tentativas = 0;
@@ -229,7 +231,7 @@ unsigned long getTimestamp() {
 void checkTimeSync() {
   if (!timeSynced && time(nullptr) > 100000) {
     timeSynced = true;
-    Serial.println("[NTP] Tempo sincronizado!");
+    Serial.println("[NTP] ✅ Tempo sincronizado!");
   }
 }
 
@@ -242,10 +244,14 @@ void setupMQTT() {
 
 bool connectMQTT() {
   if (mqttClient.connected()) return true;
+  Serial.print("[MQTT] Conectando ao broker...");
   if (mqttClient.connect(MQTT_CLIENT_ID, MQTT_USER, MQTT_PASSWORD)) {
+    Serial.println(" OK!");
     mqttClient.subscribe(MQTT_TOPIC_CONFIG);
+    Serial.printf("[MQTT] Inscrito em: %s\n", MQTT_TOPIC_CONFIG);
     return true;
   }
+  Serial.println(" FALHA!");
   return false;
 }
 
@@ -256,8 +262,9 @@ bool checkMQTT() {
 }
 
 void setupNRF24() {
+  Serial.println("[NRF24] Inicializando...");
   if (!radio.begin()) {
-    Serial.println("[NRF24] ❌ ERRO! Hardware não encontrado.");
+    Serial.println("[NRF24] ❌ ERRO! Hardware não encontrado. Verifique a fiação e o capacitor.");
     return;
   }
   radio.setChannel(NRF24_CHANNEL);
@@ -303,7 +310,7 @@ CaixaPerfil carregarPerfil(uint8_t sensorId) {
   perfil.comprimentoCm        = DEFAULT_COMPRIMENTO_CM;
   perfil.diametroSuperiorCm   = DEFAULT_DIAMETRO_SUPERIOR_CM;
   perfil.diametroInferiorCm   = DEFAULT_DIAMETRO_INFERIOR_CM;
-  perfil.alturaMaxCm          = DEFAULT_ALTURA_MAX_CM;
+  perfil.alturaMaxCm          = DEFAULT_ALTURA_MAX_CM; // Agora é 97.0
   perfil.alturaMinCm          = DEFAULT_ALTURA_MIN_CM;
   perfil.sleepTimeSec         = DEFAULT_SLEEP_TIME_SEC;
   perfil.numLeituras          = DEFAULT_NUM_LEITURAS;
@@ -313,6 +320,7 @@ CaixaPerfil carregarPerfil(uint8_t sensorId) {
   prefs.end();
   
   if (json.length() > 0) {
+    Serial.printf("[NVS] ✅ Perfil encontrado no NVS para sensor %d\n", sensorId);
     JsonDocument doc;
     if (!deserializeJson(doc, json)) {
       if (doc.containsKey("formato"))             perfil.formato             = doc["formato"];
@@ -324,7 +332,11 @@ CaixaPerfil carregarPerfil(uint8_t sensorId) {
       if (doc.containsKey("alturaMinCm"))         perfil.alturaMinCm         = doc["alturaMinCm"];
       if (doc.containsKey("sleepTimeSec"))        perfil.sleepTimeSec        = doc["sleepTimeSec"].as<uint32_t>();
       if (doc.containsKey("numLeituras"))         perfil.numLeituras         = doc["numLeituras"].as<uint8_t>();
+    } else {
+      Serial.println("[NVS] ❌ Erro ao ler JSON do NVS!");
     }
+  } else {
+    Serial.printf("[NVS] ⚠️ Perfil NÃO encontrado no NVS. Usando valores padrão.\n");
   }
   return perfil;
 }
@@ -349,15 +361,48 @@ void salvarPerfil(const CaixaPerfil &perfil) {
   prefs.end();
 }
 
+// ✅ NOVO: Função para imprimir o perfil no Serial (Debug)
+void imprimirPerfil(const CaixaPerfil &perfil) {
+  Serial.println("----------------------------------------");
+  Serial.printf("  PERFIL DO SENSOR %d\n", perfil.sensorId);
+  Serial.println("----------------------------------------");
+  Serial.printf("  Formato:              %d (2=Cônica)\n", perfil.formato);
+  Serial.printf("  Diâmetro Superior:    %.1f cm\n", perfil.diametroSuperiorCm);
+  Serial.printf("  Diâmetro Inferior:    %.1f cm\n", perfil.diametroInferiorCm);
+  Serial.printf("  Altura Máx (vazia):   %.1f cm\n", perfil.alturaMaxCm);
+  Serial.printf("  Altura Mín (cheia):   %.1f cm\n", perfil.alturaMinCm);
+  Serial.printf("  Sleep:                %u seg\n", perfil.sleepTimeSec);
+  Serial.println("----------------------------------------");
+}
+
 // ============================================================
-//  CÁLCULOS (ATUALIZADO PARA TRONCO DE CONE)
+//  CÁLCULOS (COM DEBUG COMPLETO)
 // ============================================================
 float calcularVolumeLitros(float distanciaCm, const CaixaPerfil &perfil) {
+  Serial.printf("  [CALC] Entrada: distancia=%.2f cm\n", distanciaCm);
+  
   float alturaAguaCm = perfil.alturaMaxCm - distanciaCm;
-  if (alturaAguaCm < 0) alturaAguaCm = 0;
+  Serial.printf("  [CALC] alturaAguaCm (bruta) = %.2f - %.2f = %.2f cm\n", 
+                perfil.alturaMaxCm, distanciaCm, alturaAguaCm);
+  
+  if (alturaAguaCm < 0) {
+    Serial.printf("  [CALC] ⚠️ alturaAguaCm negativa! Truncando para 0\n");
+    alturaAguaCm = 0;
+  }
   
   float alturaUtil = perfil.alturaMaxCm - perfil.alturaMinCm;
-  if (alturaAguaCm > alturaUtil) alturaAguaCm = alturaUtil;
+  Serial.printf("  [CALC] alturaUtil = %.2f - %.2f = %.2f cm\n", 
+                perfil.alturaMaxCm, perfil.alturaMinCm, alturaUtil);
+  
+  if (alturaUtil <= 0) {
+    Serial.println("  [CALC] ❌ ERRO CRÍTICO: alturaUtil é zero ou negativo!");
+    return 0;
+  }
+  
+  if (alturaAguaCm > alturaUtil) {
+    Serial.printf("  [CALC] ⚠️ alturaAguaCm > alturaUtil! Truncando para %.2f\n", alturaUtil);
+    alturaAguaCm = alturaUtil;
+  }
 
   float volumeCm3 = 0;
 
@@ -368,25 +413,31 @@ float calcularVolumeLitros(float distanciaCm, const CaixaPerfil &perfil) {
     float raio = perfil.diametroSuperiorCm / 2.0;
     volumeCm3 = 3.14159 * raio * raio * alturaAguaCm;
   } 
-  else if (perfil.formato == 2) { // Cônica / Tronco de Cone (NOVO!)
+  else if (perfil.formato == 2) { // Cônica / Tronco de Cone
     float r_inf = perfil.diametroInferiorCm / 2.0;
     float r_sup = perfil.diametroSuperiorCm / 2.0;
     
-    // Calcula o raio exato na altura atual da água (interpolação linear)
     float r_agua = r_inf + (r_sup - r_inf) * (alturaAguaCm / alturaUtil);
     
-    // Fórmula do volume do tronco de cone: V = (π * h / 3) * (R² + R*r + r²)
+    Serial.printf("  [CALC] Cônico: r_inf=%.2f, r_sup=%.2f, r_agua=%.2f\n", r_inf, r_sup, r_agua);
+    
     volumeCm3 = (3.14159 * alturaAguaCm / 3.0) * 
                 ( (r_inf * r_inf) + (r_inf * r_agua) + (r_agua * r_agua) );
   }
 
-  return volumeCm3 / 1000.0; // Converte cm³ para Litros
+  float volumeLitros = volumeCm3 / 1000.0;
+  Serial.printf("  [CALC] Volume final: %.2f litros\n", volumeLitros);
+  
+  return volumeLitros;
 }
 
 float calcularPercentual(float distanciaCm, const CaixaPerfil &perfil) {
   float alturaTotal = perfil.alturaMaxCm - perfil.alturaMinCm;
+  if (alturaTotal <= 0) return 0;
+  
   float alturaAgua = perfil.alturaMaxCm - distanciaCm;
   if (alturaAgua < 0) alturaAgua = 0;
+  
   float pct = (alturaAgua / alturaTotal) * 100.0;
   if (pct < 0) pct = 0;
   if (pct > 100) pct = 100;
@@ -406,6 +457,7 @@ String determinarStatus(float distanciaCm, const CaixaPerfil &perfil) {
 // ============================================================
 void enviarTelegram(String mensagem) {
   if (!checkWiFi()) return;
+  Serial.println("[TELEGRAM] Enviando alerta...");
   telegramBot.sendMessage(TELEGRAM_CHAT_ID, mensagem, "");
 }
 
@@ -416,6 +468,7 @@ void verificarMudancaStatus(uint8_t sensorId, String novoStatus, float litros) {
   prefs.end();
   
   if (statusAnterior != novoStatus) {
+    Serial.printf("[STATUS] Mudança detectada: %s -> %s\n", statusAnterior.c_str(), novoStatus.c_str());
     bool deveAlertar = false;
     String tipoAlerta = "";
     
@@ -433,6 +486,8 @@ void verificarMudancaStatus(uint8_t sensorId, String novoStatus, float litros) {
       mensagem += "📉 Transição: " + statusAnterior + " → " + novoStatus + "\n";
       mensagem += "💧 Volume atual: " + String(litros, 1) + " L\n";
       enviarTelegram(mensagem);
+    } else {
+      Serial.println("[STATUS] Transição sem alerta (nível subindo ou estável)");
     }
     
     prefs.begin("status", false);
@@ -447,9 +502,10 @@ void verificarMudancaStatus(uint8_t sensorId, String novoStatus, float litros) {
 // ============================================================
 void setupLittleFS() {
   if (!LittleFS.begin(true)) {
-    Serial.println("[LITTLEFS] Erro ao montar!");
+    Serial.println("[LITTLEFS] ❌ Erro ao montar!");
     return;
   }
+  Serial.println("[LITTLEFS] ✅ Montado!");
 }
 
 void salvarLeituraNaFila(JsonDocument& doc) {
@@ -466,6 +522,7 @@ void processarFila() {
   if (!LittleFS.exists("/queue.jsonl")) return;
   File file = LittleFS.open("/queue.jsonl", "r");
   if (!file) return;
+  Serial.println("[LITTLEFS] Processando fila offline...");
   int count = 0;
   while (file.available()) {
     String line = file.readStringUntil('\n');
@@ -480,10 +537,11 @@ void processarFila() {
   }
   file.close();
   LittleFS.remove("/queue.jsonl");
+  Serial.printf("[LITTLEFS] %d leituras enviadas da fila\n", count);
 }
 
 // ============================================================
-//  PROCESSAR MENSAGENS
+//  PROCESSAR MENSAGENS (COM DEBUG COMPLETO)
 // ============================================================
 void processarMensagensRF24() {
   uint8_t pipe;
@@ -491,8 +549,14 @@ void processarMensagensRF24() {
     rf24_message_t msg;
     radio.read(&msg, sizeof(msg));
     
+    Serial.printf("\n[NRF24] 📨 Mensagem recebida no pipe %d\n", pipe);
+    Serial.printf("[NRF24] Tipo: %d, Sensor: %d\n", msg.tipo, msg.sensorId);
+    
     if (msg.tipo == MSG_PEDIR_CONFIG) {
+      Serial.println("[NRF24] Sensor pediu configuração");
       CaixaPerfil perfil = carregarPerfil(msg.sensorId);
+      imprimirPerfil(perfil);
+      
       rf24_message_t resp;
       memset(&resp, 0, sizeof(resp));
       resp.tipo = MSG_RESP_CONFIG;
@@ -500,24 +564,37 @@ void processarMensagensRF24() {
       resp.versao = 1;
       resp.config.sleepTimeSec = perfil.sleepTimeSec;
       resp.config.numLeituras  = perfil.numLeituras;
+      
       enviarRespostaParaSensor(msg.sensorId, resp);
+      Serial.println("[NRF24] ✅ Config enviada ao sensor\n");
       
     } else if (msg.tipo == MSG_DADOS) {
+      Serial.println("[NRF24] Sensor enviou dados");
+      
       CaixaPerfil perfil = carregarPerfil(msg.sensorId);
-      float litros = calcularVolumeLitros(msg.dados.distanciaCm, perfil);
-      float pct    = calcularPercentual(msg.dados.distanciaCm, perfil);
-      String status = determinarStatus(msg.dados.distanciaCm, perfil);
+      Serial.println("[NRF24] Perfil carregado para cálculo:");
+      imprimirPerfil(perfil);
+      
+      float distancia = msg.dados.distanciaCm;
+      float bateria   = msg.dados.tensaoBateria;
+      Serial.printf("[NRF24] Leitura bruta: dist=%.2f cm, bat=%.2f V\n", distancia, bateria);
+      
+      float litros = calcularVolumeLitros(distancia, perfil);
+      float pct    = calcularPercentual(distancia, perfil);
+      String status = determinarStatus(distancia, perfil);
+      
+      Serial.printf("[PROCESS] ✅ Resultado final: %.1f L (%.1f%%) - %s\n", litros, pct, status.c_str());
       
       enviarACKParaSensor(msg.sensorId);
       
       JsonDocument doc;
       doc["timestamp"]        = getTimestamp();
       doc["sensor_id"]        = msg.sensorId;
-      doc["distancia_cm"]     = msg.dados.distanciaCm;
+      doc["distancia_cm"]     = distancia;
       doc["volume_litros"]    = litros;
       doc["percentual"]       = pct;
       doc["status"]           = status;
-      doc["tensao_bateria_v"] = msg.dados.tensaoBateria;
+      doc["tensao_bateria_v"] = bateria;
       
       String jsonStr;
       serializeJson(doc, jsonStr);
@@ -525,11 +602,14 @@ void processarMensagensRF24() {
       String leituraTopic = String(MQTT_TOPIC_BASE_LEITURA) + "/" + msg.sensorId;
       if (checkWiFi() && checkMQTT()) {
         if (mqttClient.publish(leituraTopic.c_str(), jsonStr.c_str())) {
+          Serial.printf("[MQTT] ✅ Publicada em %s\n", leituraTopic.c_str());
           processarFila();
         } else {
+          Serial.println("[MQTT] ❌ Falha na publicação. Salvando na fila...");
           salvarLeituraNaFila(doc);
         }
       } else {
+        Serial.println("[MQTT] ⚠️ Offline. Salvando na fila...");
         salvarLeituraNaFila(doc);
       }
       
@@ -548,14 +628,23 @@ void processarMensagensRF24() {
 // ============================================================
 void setup() {
   Serial.begin(115200);
-  delay(500);
-  Serial.println("\n[SYSTEM] Iniciando Concentrador v9 (Suporte Cônico)...");
+  delay(1000);
+  
+  Serial.println("\n\n========================================");
+  Serial.println("  CONCENTRADOR v10 - DEBUG COMPLETO");
+  Serial.println("  Correção: alturaMaxCm = 97.0");
+  Serial.println("========================================");
+  
   setupLittleFS();
   setupNRF24();
   setupWiFi();
   setupMQTT();
-  if (checkWiFi()) connectMQTT();
-  Serial.println("[SYSTEM] ✅ Pronto!");
+  
+  if (checkWiFi()) {
+    connectMQTT();
+  }
+  
+  Serial.println("\n[SYSTEM] ✅ Pronto! Aguardando mensagens do sensor...\n");
 }
 
 void loop() {
