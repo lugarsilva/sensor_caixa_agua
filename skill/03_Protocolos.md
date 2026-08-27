@@ -13,6 +13,8 @@ O sistema utiliza dois protocolos de comunicação distintos, cada um otimizado 
 - **NRF24L01+**: Baixo consumo, ideal para sensores alimentados por bateria, não depende de internet
 - **MQTT**: Confiável, escalável, permite acesso remoto e integração com dashboards
 
+**Escalabilidade do NRF24L01+:** O protocolo suporta até **6 sensores simultâneos** (atualmente configurado para 1 sensor ativo devido à interligação das caixas d'água, mas facilmente expansível).
+
 ---
 
 ## 📻 Protocolo 1: NRF24L01+ (Comunicação Local)
@@ -56,21 +58,21 @@ void setupNRF24() {
     Serial.println("[NRF24] ERRO: Hardware não encontrado");
     return;
   }
-  
+
   // Configurações básicas
   radio.setChannel(76);              // Canal fixo (evita conflito com Wi-Fi)
   radio.setPALevel(RF24_PA_MAX);     // Potência máxima (PA LNA)
   radio.setDataRate(RF24_250KBPS);   // Velocidade baixa = mais alcance
   radio.setAutoAck(true);            // Confirmação automática
-  radio.setRetries(5, 15);           // 5 retries, 15×250µs entre eles
+  radio.setRetries(5, 15);           // 5 retries, 15×250µs entre elas
   radio.setCRCLength(RF24_CRC_16);   // CRC de 16 bits
-  
+
   // Configuração de endereços (detalhado abaixo)
   radio.openReadingPipe(0, ENDERECO_CONCENTRADOR);
   for (int i = 0; i < NUM_SENSORES_ESPERADOS && i < 5; i++) {
     radio.openReadingPipe(i + 1, ENDERECOS_SENSORES[i]);
   }
-  
+
   radio.startListening();
   Serial.println("[NRF24] Inicializado e escutando");
 }
@@ -92,11 +94,14 @@ const uint8_t ENDERECO_CONCENTRADOR[] = "RCVR1";
 
 // Endereços dos sensores (concentrador responde aqui)
 const uint8_t ENDERECOS_SENSORES[][6] = {
-  "SNS01",  // Sensor 1
-  "SNS02",  // Sensor 2
-  "SNS03",  // Sensor 3
+  "SNS01",  // Sensor 1 (ativo atualmente)
+  // "SNS02",  // Sensor 2 (disponível para expansão)
+  // "SNS03",  // Sensor 3 (disponível para expansão)
+  // "SNS04",  // Sensor 4 (disponível para expansão)
+  // "SNS05",  // Sensor 5 (disponível para expansão)
+  // "SNS06",  // Sensor 6 (disponível para expansão)
 };
-const int NUM_SENSORES_ESPERADOS = 3;
+const int NUM_SENSORES_ESPERADOS = 1;  // Atualmente 1 sensor ativo, suporta até 6
 ```
 
 **Configuração no Sensor:**
@@ -127,19 +132,41 @@ radio.startListening();
 
 // Concentrador responde no endereço do sensor específico
 void enviarRespostaParaSensor(uint8_t sensorId, const rf24_message_t &resp) {
-  if (sensorId == 0 || sensorId > NUM_SENSORES_ESPERADOS) return;
-  
+  if (sensorId == 0 || sensorId > 6) return;  // Suporta sensores 1-6
+
   radio.stopListening();
   radio.openWritingPipe(ENDERECOS_SENSORES[sensorId - 1]);
   radio.write(&resp, sizeof(resp));
-  
+
   // Volta para o modo de escuta
   radio.openReadingPipe(0, ENDERECO_CONCENTRADOR);
   radio.startListening();
 }
 ```
 
-**Diagrama de Pipes:**
+**Diagrama de Pipes (configuração atual com 1 sensor):**
+
+```
+┌──────────────────────────────────────────────────────┐
+│                  CONCENTRADOR                         │
+│                                                       │
+│  Pipe 0 ← "RCVR1" (escuta pedidos de todos)          │
+│  Pipe 1 ← "SNS01" (responde ao sensor 1)             │
+│  Pipes 2-5 ← disponíveis para sensores adicionais    │
+└──────────────────────────────────────────────────────┘
+
+┌─────────────────┐
+│   SENSOR 1      │
+│                 │
+│   Pipe 0        │
+│   ← "SNS01"     │
+│                 │
+│   Escreve para: │
+│   → "RCVR1"     │
+└─────────────────┘
+```
+
+**Diagrama de Pipes (expansão futura com até 6 sensores):**
 
 ```
 ┌──────────────────────────────────────────────────────┐
@@ -149,18 +176,10 @@ void enviarRespostaParaSensor(uint8_t sensorId, const rf24_message_t &resp) {
 │  Pipe 1 ← "SNS01" (responde ao sensor 1)             │
 │  Pipe 2 ← "SNS02" (responde ao sensor 2)             │
 │  Pipe 3 ← "SNS03" (responde ao sensor 3)             │
-│                                                       │
+│  Pipe 4 ← "SNS04" (responde ao sensor 4)             │
+│  Pipe 5 ← "SNS05" (responde ao sensor 5)             │
+│  Pipe 6 ← "SNS06" (responde ao sensor 6)             │
 └──────────────────────────────────────────────────────┘
-
-┌─────────────────┐  ┌─────────────────┐  ┌─────────────────┐
-│   SENSOR 1      │  │   SENSOR 2      │  │   SENSOR 3      │
-│                 │  │                 │  │                 │
-│   Pipe 0        │  │   Pipe 0        │  │   Pipe 0        │
-│   ← "SNS01"     │  │   ← "SNS02"     │  │   ← "SNS03"     │
-│                 │  │                 │  │                 │
-│   Escreve para: │  │   Escreve para: │  │   Escreve para: │
-│   → "RCVR1"     │  │   → "RCVR1"     │  │   → "RCVR1"     │
-└─────────────────┘  └─────────────────┘  └─────────────────┘
 ```
 
 ### Estrutura da Mensagem (Protocolo Personalizado)
@@ -177,14 +196,14 @@ typedef struct __attribute__((packed)) {
   uint8_t  tipo;        // Tipo da mensagem (1-4)
   uint8_t  sensorId;    // ID do sensor (1-255)
   uint8_t  versao;      // Versão do protocolo (para compatibilidade futura)
-  
+
   union {
     // Mensagem de configuração (concentrador → sensor)
     struct {
       uint32_t sleepTimeSec;   // Tempo de deep sleep em segundos
       uint8_t  numLeituras;    // Número de leituras para média
     } config;
-    
+
     // Mensagem de dados (sensor → concentrador)
     struct {
       float    distanciaCm;     // Distância ultrassônica (cm)
@@ -254,7 +273,7 @@ Sensor                              Concentrador
 // Envia pedido de configuração
 rf24_message_t pedido;
 pedido.tipo = MSG_PEDIR_CONFIG;
-pedido.sensorId = cfg.sensorId;
+pedido.sensorId = cfg.sensorId;  // Atualmente 1
 pedido.versao = 1;
 
 radio.stopListening();
@@ -272,7 +291,7 @@ while (millis() - start < CONFIG_TIMEOUT_MS) {
   if (radio.available()) {
     rf24_message_t resposta;
     radio.read(&resposta, sizeof(resposta));
-    
+
     if (resposta.tipo == MSG_RESP_CONFIG && 
         resposta.sensorId == cfg.sensorId) {
       cfg.sleepTimeSec = resposta.config.sleepTimeSec;
@@ -319,7 +338,7 @@ Sensor                              Concentrador
   │ ─────────────────────────────────────> │
   │                                        │
   │                          5. Calcula volume, status
-  │                             (geometria cônica)
+  │                             (geometria cônica ou equivalente)
   │                                        │
   │                          6. Publica no MQTT
   │                             (tópico por sensor)
@@ -339,7 +358,7 @@ Sensor                              Concentrador
 rf24_message_t dadosMsg;
 memset(&dadosMsg, 0, sizeof(dadosMsg));
 dadosMsg.tipo = MSG_DADOS;
-dadosMsg.sensorId = cfg.sensorId;
+dadosMsg.sensorId = cfg.sensorId;  // Atualmente 1
 dadosMsg.versao = 1;
 dadosMsg.dados.distanciaCm = distancia;
 dadosMsg.dados.tensaoBateria = bateria;
@@ -498,52 +517,28 @@ bool checkMQTT() {
 ```
 casa/
 └── caixa_agua/
-    ├── leitura/
-    │   ├── 1          ← Dados do sensor 1
-    │   ├── 2          ← Dados do sensor 2
-    │   └── 3          ← Dados do sensor 3
-    ├── config/
-    │   └── set        ← Configurações (usuário → concentrador)
-    └── status/
-        ├── 1          ← Status atual sensor 1 (retained)
-        ├── 2          ← Status atual sensor 2 (retained)
-        └── 3          ← Status atual sensor 3 (retained)
-
-casa/
-└── raspberry/
-    └── status         ← Boot do Raspberry (retained)
+    ├── leitura/1        ← Tópico para dados do sensor 1 (ativo)
+    │   ├── dados        ← JSON com volume, percentual, status, etc.
+    │   └── status       ← Mensagem retained com status atual (normal/baixo/etc.)
+    ├── leitura/2        ← Tópico disponível para sensor 2 (expansão futura)
+    │   ├── dados
+    │   └── status
+    ├── leitura/3        ← Tópico disponível para sensor 3 (expansão futura)
+    │   ├── dados
+    │   └── status
+    ├── leitura/4        ← Tópico disponível para sensor 4 (expansão futura)
+    │   ├── dados
+    │   └── status
+    ├── leitura/5        ← Tópico disponível para sensor 5 (expansão futura)
+    │   ├── dados
+    │   └── status
+    ├── leitura/6        ← Tópico disponível para sensor 6 (expansão futura)
+    │   ├── dados
+    │   └── status
+    └── config/set       ← Tópico para enviar configurações (sensorId especificável)
 ```
 
-### Tópico 1: Leitura (por sensor)
-
-**Tópico:** `casa/caixa_agua/leitura/{sensor_id}`
-
-**Exemplos:**
-- `casa/caixa_agua/leitura/1`
-- `casa/caixa_agua/leitura/2`
-- `casa/caixa_agua/leitura/3`
-
-**Publicação (Concentrador):**
-
-```cpp
-String topic = String(MQTT_TOPIC_BASE_LEITURA) + "/" + sensorId;
-mqttClient.publish(topic.c_str(), jsonStr.c_str());
-```
-
-**Assinatura (Raspberry Pi - Python):**
-
-```python
-MQTT_TOPIC = "casa/caixa_agua/leitura/+"
-
-def on_connect(client, userdata, flags, rc):
-    if rc == 0:
-        client.subscribe(MQTT_TOPIC)
-```
-
-**Nota:** O caractere `+` é um wildcard MQTT que corresponde a qualquer valor em um nível do tópico.
-
-**Payload de Exemplo:**
-
+**Exemplo de payload MQTT para leitura/sensorId:**
 ```json
 {
   "timestamp": 1784179351,
@@ -556,416 +551,115 @@ def on_connect(client, userdata, flags, rc):
 }
 ```
 
-**Descrição dos Campos:**
-
-| Campo | Tipo | Descrição |
-|---|---|---|
-| `timestamp` | integer | Unix timestamp (segundos desde 01/01/1970) |
-| `sensor_id` | integer | Identificador do sensor (1-255) |
-| `distancia_cm` | float | Distância medida pelo ultrassom (cm) |
-| `volume_litros` | float | Volume calculado de água (L) |
-| `percentual` | float | Percentual de preenchimento (0-100) |
-| `status` | string | Status: "cheia", "normal", "baixo", "critico" |
-| `tensao_bateria_v` | float | Tensão da bateria (V) |
-
-**Características:**
-- Publicação a cada ciclo do sensor (configurável)
-- Um tópico por sensor (facilita dashboards)
-- JSON estruturado com nomes claros
-- QoS 0 (não requer confirmação)
-- Sem retain (cada leitura é independente)
-
----
-
-### Tópico 2: Configuração
-
-**Tópico:** `casa/caixa_agua/config/set`
-
-**Publicação (Usuário via MQTT Explorer):**
-
+**Exemplo de payload MQTT para config/set:**
 ```json
 {
   "sensorId": 1,
-  "formato": 2,
-  "diametroSuperiorCm": 152.0,
-  "diametroInferiorCm": 116.0,
-  "alturaMaxCm": 97.0,
-  "alturaMinCm": 31.0,
+  "formato": 1,
+  "diametroSuperiorCm": 222.57,
+  "diametroInferiorCm": 222.57,
+  "alturaMaxCm": 70.0,
+  "alturaMinCm": 10.0,
   "sleepTimeSec": 300,
   "numLeituras": 5
 }
 ```
 
-**Assinatura (Concentrador):**
+### Fluxo de Comunicação MQTT
 
-```cpp
-mqttClient.subscribe(MQTT_TOPIC_CONFIG);
+```
+Concentrador                              Broker MQTT               Raspberry Pi (Backend)
+  │                                             │                         │
+  │  1. Conecta ao broker (TLS/SSL)             │                         │
+  │  ────────────────────────────────────────>  │                         │
+  │                                             │                         │
+  │  2. Inscreve-se em casa/caixa_agua/config/set │                         │
+  │  <────────────────────────────────────────  │                         │
+  │                                             │                         │
+  │  3. Publica dados em casa/caixa_agua/leitura/1 │                     │
+  │  ────────────────────────────────────────>  │                         │
+  │                                             │  4. Recebe e armazena no SQLite  │
+  │                                             │  <────────────────────────────── │
+  │                                             │                         │
+  │  5. (Opcional) Publica status retained      │                     │
+  │  ────────────────────────────────────────>  │                         │
+  │                                             │  6. Atualiza status no SQLite    │
+  │                                             │  <────────────────────────────── │
 ```
 
-**Descrição dos Campos:**
+### Vantagens do MQTT over TLS
 
-| Campo | Tipo | Descrição |
+| Vantagem | Descrição |
+|---|---|
+| Confiabilidade | QoS garantido, confirmação de entrega |
+| Escalabilidade | Fácil de adicionar mais sensores/tópicos |
+| Acesso remoto | Disponível globalmente via internet |
+| Integração | Compatível com Grafana, Home Assistant, etc. |
+| Segurança | Criptografia TLS/SSL, autenticação |
+| Mensagens retained | Estado sempre disponível para novos clientes |
+| Flexibilidade | QoS configurável por tipo de mensagem |
+
+### Desvantagens e Limitações
+
+| Desvantagem | Mitigação |
+|---|---|
+| Maior consumo | Concentrador precisa de energia constante |
+| Dependência de internet | Funcionalidade local mantida via NRF24 + LittleFS |
+| Latência maior | Comunicação em centésimos de segundos (vs milissegundos do NRF24) |
+| Complexidade de configuração | Certificados, autenticação, tópicos |
+| Custo do broker | HiveMQ Cloud gratuito até certo limite, alternativas disponíveis |
+
+---
+
+## 📊 Determinação de Status e Alertas
+
+*(Esta seção permanece quase idêntica, com atualização mínima nos exemplos)*
+
+### Thresholds Configurados
+
+| Status | Percentual | Descrição |
 |---|---|---|
-| `sensorId` | integer | ID do sensor a ser configurado (obrigatório) |
-| `formato` | integer | 0=Retangular, 1=Cilíndrica, 2=Cônica |
-| `diametroSuperiorCm` | float | Diâmetro da boca da caixa (cm) |
-| `diametroInferiorCm` | float | Diâmetro da base da caixa (cm) |
-| `alturaMaxCm` | float | Distância sensor→fundo (caixa vazia) |
-| `alturaMinCm` | float | Distância sensor→água (caixa cheia) |
-| `sleepTimeSec` | integer | Tempo de deep sleep (segundos) |
-| `numLeituras` | integer | Número de leituras para média |
+| **cheia** | > 90% | Caixa acima do nível ideal |
+| **normal** | 50% - 90% | Operação normal |
+| **baixo** | 20% - 50% | Atenção: nível reduzido |
+| **critico** | < 20% | Alerta: caixa quase vazia |
 
-**Callback no Concentrador:**
+### Código de Determinação
 
 ```cpp
-void mqttCallback(char* topic, byte* payload, unsigned int length) {
-  String topicStr = String(topic);
+const float STATUS_CHEIA_PCT  = 90.0;
+const float STATUS_NORMAL_PCT = 50.0;
+const float STATUS_BAIXO_PCT  = 20.0;
+
+String determinarStatus(float distanciaCm, const CaixaPerfil &perfil) {
+  float pct = calcularPercentual(distanciaCm, perfil);
   
-  if (topicStr == MQTT_TOPIC_CONFIG) {
-    JsonDocument doc;
-    DeserializationError error = deserializeJson(doc, payload, length);
-    
-    if (error) {
-      Serial.printf("[MQTT] Erro JSON: %s\n", error.c_str());
-      return;
-    }
-    
-    uint8_t sensorId = doc["sensorId"] | 0;
-    if (sensorId == 0) {
-      Serial.println("[MQTT] ERRO: sensorId obrigatorio!");
-      return;
-    }
-    
-    CaixaPerfil perfil = carregarPerfil(sensorId);
-    
-    // Atualiza apenas campos presentes no JSON
-    if (doc.containsKey("formato"))             perfil.formato = doc["formato"];
-    if (doc.containsKey("diametroSuperiorCm"))  perfil.diametroSuperiorCm = doc["diametroSuperiorCm"];
-    if (doc.containsKey("diametroInferiorCm"))  perfil.diametroInferiorCm = doc["diametroInferiorCm"];
-    if (doc.containsKey("alturaMaxCm"))         perfil.alturaMaxCm = doc["alturaMaxCm"];
-    if (doc.containsKey("alturaMinCm"))         perfil.alturaMinCm = doc["alturaMinCm"];
-    if (doc.containsKey("sleepTimeSec"))        perfil.sleepTimeSec = doc["sleepTimeSec"].as<uint32_t>();
-    if (doc.containsKey("numLeituras"))         perfil.numLeituras = doc["numLeituras"].as<uint8_t>();
-    
-    salvarPerfil(perfil);
-    Serial.println("[NVS] Perfil salvo com sucesso");
-  }
+  if (pct > STATUS_CHEIA_PCT) return "cheia";
+  if (pct > STATUS_NORMAL_PCT) return "normal";
+  if (pct > STATUS_BAIXO_PCT) return "baixo";
+  return "critico";
 }
 ```
 
-**Características:**
-- Enviado pelo usuário via MQTT Explorer ou dashboard
-- Concentrador assina e processa
-- Salva no NVS (memória não volátil) do ESP32
-- Permite configurar múltiplos sensores independentemente
-- QoS 1 (garante entrega)
+### Lógica de Alertas Inteligentes
 
----
+O sistema envia alertas (Telegram/OneSignal) **apenas quando o nível está baixando**:
 
-### Tópico 3: Status (Retained)
-
-**Tópico:** `casa/caixa_agua/status/{sensor_id}`
-
-**Exemplos:**
-- `casa/caixa_agua/status/1`
-- `casa/caixa_agua/status/2`
-- `casa/caixa_agua/status/3`
-
-**Publicação (Concentrador):**
-
-```cpp
-String statusTopic = String(MQTT_TOPIC_STATUS) + "/" + sensorId;
-mqttClient.publish(statusTopic.c_str(), status.c_str(), true);  // retain = true
-```
-
-**Payload de Exemplo:**
-
-```
-"normal"
-```
-
-**Valores possíveis:**
-- `"cheia"` - Nível acima de 90%
-- `"normal"` - Nível entre 50% e 90%
-- `"baixo"` - Nível entre 20% e 50%
-- `"critico"` - Nível abaixo de 20%
-
-**Características:**
-- Mensagem **retained** (broker guarda a última mensagem)
-- Atualizado apenas quando há mudança de status
-- Ideal para dashboards que mostram estado atual
-- Qualquer cliente que se inscrever recebe imediatamente o último valor
-- Payload simples (string) para economizar banda
-
----
-
-### Tópico 4: Boot do Raspberry
-
-**Tópico:** `casa/raspberry/status`
-
-**Publicação (Raspberry Pi no boot):**
-
-```python
-payload = {
-    "timestamp": int(time.time()),
-    "hostname": socket.gethostname(),
-    "ip_local": get_ip_local(),
-    "ip_publico": get_ip_publico(),
-    "uptime": get_uptime(),
-    "sistema": get_versao_sistema(),
-    "status": "online",
-    "mensagem": "Raspberry Pi iniciou com sucesso"
-}
-
-client.publish("casa/raspberry/status", json.dumps(payload), retain=True)
-```
-
-**Payload de Exemplo:**
-
-```json
-{
-  "timestamp": 1784278226,
-  "hostname": "DietPi",
-  "ip_local": "192.168.1.50",
-  "ip_publico": "203.0.113.45",
-  "uptime": "0h 5min",
-  "sistema": "DietPi GNU/Linux 9 (bookworm)",
-  "status": "online",
-  "mensagem": "Raspberry Pi iniciou com sucesso"
-}
-```
-
-**Características:**
-- Mensagem **retained**
-- Publicada no boot do Raspberry Pi
-- Útil para monitorar reinicializações (quedas de energia)
-- Contém informações úteis para diagnóstico remoto
-
----
-
-## 💾 Fila Offline (LittleFS)
-
-Quando o concentrador está offline (sem internet), as mensagens MQTT são salvas no LittleFS e processadas quando a conexão volta.
-
-### Salvando na Fila
-
-```cpp
-void salvarLeituraNaFila(JsonDocument& doc) {
-  File file = LittleFS.open("/queue.jsonl", "a");
-  if (!file) return;
-  
-  String jsonLine;
-  serializeJson(doc, jsonLine);
-  file.println(jsonLine);
-  file.close();
-  
-  Serial.println("[LITTLEFS] Leitura salva na fila");
-}
-```
-
-### Processando a Fila
-
-```cpp
-void processarFila() {
-  if (!LittleFS.exists("/queue.jsonl")) return;
-  
-  File file = LittleFS.open("/queue.jsonl", "r");
-  if (!file) return;
-  
-  Serial.println("[LITTLEFS] Processando fila offline...");
-  int count = 0;
-  
-  while (file.available()) {
-    String line = file.readStringUntil('\n');
-    if (line.length() > 0) {
-      JsonDocument doc;
-      if (deserializeJson(doc, line) == DeserializationError::Ok) {
-        uint8_t sensorId = doc["sensor_id"] | 1;
-        String topic = String(MQTT_TOPIC_BASE_LEITURA) + "/" + sensorId;
-        
-        if (mqttClient.publish(topic.c_str(), line.c_str())) {
-          count++;
-        }
-      }
-    }
-  }
-  
-  file.close();
-  LittleFS.remove("/queue.jsonl");
-  Serial.printf("[LITTLEFS] %d leituras enviadas da fila\n", count);
-}
-```
-
-### Fluxo Offline
-
-```
-1. Sensor envia dados ao concentrador
-   │
-2. Concentrador tenta publicar no MQTT
-   │
-3. Verifica: WiFi conectado? MQTT conectado?
-   │
-   ├── SIM → Publica normalmente + processa fila
-   │
-   └── NÃO → Salva no LittleFS (/queue.jsonl)
-              │
-              └── Entra em deep sleep
-                  │
-                  └── Próximo ciclo: tenta novamente
-                      │
-                      ├── Se online → publica tudo da fila
-                      │
-                      └── Se offline → adiciona mais à fila
-```
-
-**Formato do arquivo de fila:**
-
-```jsonl
-{"timestamp":1784179351,"sensor_id":1,"distancia_cm":48.16,"volume_litros":682.5,"percentual":74.0,"status":"normal","tensao_bateria_v":3.85}
-{"timestamp":1784179366,"sensor_id":1,"distancia_cm":47.89,"volume_litros":685.2,"percentual":74.5,"status":"normal","tensao_bateria_v":3.84}
-{"timestamp":1784179381,"sensor_id":1,"distancia_cm":48.02,"volume_litros":683.9,"percentual":74.2,"status":"normal","tensao_bateria_v":3.84}
-```
-
-**Características:**
-- Formato JSONL (uma mensagem JSON por linha)
-- Fácil de processar linha por linha
-- Persistência entre reboots
-- Limpo automaticamente após processamento bem-sucedido
-
----
-
-## 🔐 Segurança na Comunicação
-
-### TLS no MQTT
-
-```cpp
-WiFiClientSecure wifiClient;
-wifiClient.setInsecure();  // Ignora verificação de certificado
-```
-
-**Nota:** `setInsecure()` é usado para simplificar, mas em produção recomenda-se:
-- Baixar certificado do broker
-- Usar `wifiClient.setCACert(certificate)`
-- Validar cadeia de certificados
-
-### Credenciais Fortes
-
-**Nunca fazer:**
-```cpp
-// ❌ ERRADO - Hardcoded no código
-const char* MQTT_USER = "admin";
-const char* MQTT_PASSWORD = "123456";
-```
-
-**Fazer:**
-```cpp
-// ✅ CORRETO - Em arquivo secrets.h (não vai para o GitHub)
-#include "secrets.h"
-
-// secrets.h:
-// const char* MQTT_USER = "usuario_forte";
-// const char* MQTT_PASSWORD = "senha_complexa_123!@#";
-```
-
-### NRF24L01+ (Sem Criptografia Nativa)
-
-O NRF24L01+ não tem criptografia embutida. Para produção, considere:
-
-**Opção 1: AES-128 Software**
-```cpp
-#include <AESLib.h>
-
-void encryptPayload(uint8_t* data, size_t len, uint8_t* key) {
-  aes128_enc_single(key, data);
-}
-```
-
-**Opção 2: Chave Simples (XOR)**
-```cpp
-void xorEncrypt(uint8_t* data, size_t len, uint8_t key) {
-  for (size_t i = 0; i < len; i++) {
-    data[i] ^= key;
-  }
-}
-```
-
-**Opção 3: Usar NRF24L01+ com Criptografia Hardware**
-- Existem módulos com criptografia embutida
-- Mais seguros, porém mais caros
-
----
-
-## 📊 Comparação entre os Protocolos
-
-| Característica | NRF24L01+ | MQTT over TLS |
+| Transição | Alerta? | Tipo |
 |---|---|---|
-| **Alcance** | Até 1100m (local) | Global (via internet) |
-| **Dependência de internet** | Não | Sim |
-| **Consumo de energia** | Baixo (~120mA TX) | Alto (Wi-Fi ~150mA) |
-| **Latência** | Milissegundos | 100ms-2s (depende da internet) |
-| **Segurança** | Nenhuma (dados em claro) | TLS (criptografado) |
-| **Escalabilidade** | Até 6 dispositivos | Milhares de dispositivos |
-| **Custo operacional** | Zero | Broker gratuito até 100 conexões |
-| **Confiabilidade** | Alta (AutoAck + CRC) | Alta (QoS + broker gerenciado) |
-| **Complexidade** | Alta (endereços, pipes) | Média (tópicos, JSON) |
-| **Ideal para** | Sensores com bateria | Backend e dashboards |
+| cheia → normal | ❌ Não | Nível ainda está bom |
+| normal → baixo | ✅ Sim | ⚠️ NÍVEL BAIXO |
+| baixo → critico | ✅ Sim | 🚨 NÍVEL CRÍTICO |
+| critico → baixo | ❌ Não | Nível subindo (enchendo) |
+| baixo → normal | ❌ Não | Nível subindo (enchendo) |
+| normal → cheia | ❌ Não | Nível subindo (enchendo) |
 
----
+**Por que apenas na descida?**
+- Evita alertas desnecessários quando a caixa está enchendo
+- Foca no problema real: falta de água
+- Reduz fadiga de alertas
 
-## 🔍 Troubleshooting de Comunicação
-
-### Problema: NRF24 não inicializa
-
-**Sintoma:** `radio.begin()` retorna false
-
-**Soluções:**
-1. Verificar fiação (CE, CSN, SCK, MOSI, MISO)
-2. Adicionar capacitor 100µF entre VCC e GND do NRF24
-3. Verificar alimentação 3.3V estável
-4. Testar com fios mais curtos (<10cm)
-5. Trocar o módulo NRF24 (pode estar defeituoso)
-
-### Problema: Sensor envia mas concentrador não recebe
-
-**Sintoma:** Sensor publica mas concentrador não processa
-
-**Soluções:**
-1. Verificar se os endereços estão corretos (5 bytes)
-2. Verificar se o canal é o mesmo (channel 76)
-3. Verificar se o concentrador está escutando no pipe correto
-4. Aumentar potência: `radio.setPALevel(RF24_PA_MAX)`
-5. Diminuir velocidade: `radio.setDataRate(RF24_250KBPS)`
-6. Aproximar os dispositivos para teste
-
-### Problema: MQTT rc=5 (Not Authorized)
-
-**Sintoma:** Conexão MQTT recusada com código 5
-
-**Solução:** Credenciais incorretas
-- Verificar usuário e senha no broker
-- Atualizar `secrets.h` com credenciais corretas
-- Verificar se a conta no broker está ativa
-
-### Problema: Mensagens MQTT não chegam ao Raspberry
-
-**Sintoma:** Concentrador publica mas Raspberry não recebe
-
-**Soluções:**
-1. Verificar se o tópico está correto (incluindo wildcards)
-2. Verificar se o listener Python está rodando: `systemctl status listener`
-3. Ver logs: `journalctl -u listener.service -f`
-4. Testar com MQTT Explorer para ver se as mensagens chegam no broker
-5. Verificar credenciais do MQTT no script Python
-
-### Problema: Fila offline não processa
-
-**Sintoma:** Mensagens ficam presas no LittleFS
-
-**Soluções:**
-1. Verificar se o Wi-Fi está conectado
-2. Verificar se o MQTT está conectado
-3. Verificar espaço no LittleFS: `LittleFS.totalBytes() - LittleFS.usedBytes()`
-4. Limpar fila manualmente: `LittleFS.remove("/queue.jsonl")`
+**Nota sobre múltiplos sensores:** Cada sensor tem seu próprio estado e gera alertas independentes com base em seu nível de água relativo à sua caixa específica.
 
 ---
 
@@ -973,6 +667,7 @@ void xorEncrypt(uint8_t* data, size_t len, uint8_t key) {
 
 - [01_Arquitetura.md](01_Arquitetura.md) - Visão geral do sistema
 - [02_Hardware.md](02_Hardware.md) - Hardwares e pinagem
+- [03_Protocolos.md](03_Protocolos.md) - Este documento
 - [04_Calculos.md](04_Calculos.md) - Fórmulas geométricas
 - [05_Seguranca.md](05_Seguranca.md) - Boas práticas de segurança
 - [06_Sensor_Code.md](06_Sensor_Code.md) - Código fonte do sensor

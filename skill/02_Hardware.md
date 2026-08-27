@@ -4,7 +4,7 @@
 
 Este documento detalha todos os componentes de hardware utilizados no projeto, incluindo pinagem, esquemas de ligação, divisores de tensão, alimentação e montagem. O sistema é composto por dois tipos de placas ESP32 (sensor e concentrador) e um backend em Raspberry Pi.
 
----
+**Nota importante sobre escalabilidade:** Embora o projeto atual utilize **1 sensor ativo** (devido à interligação das caixas d'água), o hardware e o firmware foram projetados para suportar até **6 sensores simultâneos**, permitindo fácil expansão para monitoramento de múltiplas caixas independentes ou sistemas futuros.
 
 ## 📋 Lista de Componentes
 
@@ -12,14 +12,14 @@ Este documento detalha todos os componentes de hardware utilizados no projeto, i
 
 | Item | Quantidade | Função |
 |---|---|---|
-| ESP32 DevKit V1 (38 pinos) | 1 | Microcontrolador principal |
-| JSN-SR04M | 1 | Sensor ultrassônico impermeável |
-| NRF24L01+ PA LNA (com antena) | 1 | Módulo RF de longo alcance |
-| Capacitor eletrolítico 100µF 16V | 1 | Estabilização NRF24 |
-| Resistor 4.7kΩ | 1 | Divisor de tensão ECHO |
-| Resistor 9.4kΩ (ou 10kΩ) | 1 | Divisor de tensão ECHO |
-| Resistor 10kΩ | 2 | Divisor de tensão bateria |
-| Caixa plástica IP65 | 1 | Proteção contra umidade |
+| ESP32 DevKit V1 (38 pinos) | 1 (por sensor, atualmente 1 ativo, escalável para até 6) | Microcontrolador principal |
+| JSN-SR04M | 1 (por sensor) | Sensor ultrassônico impermeável |
+| NRF24L01+ PA LNA (com antena) | 1 (por sensor) | Módulo RF de longo alcance |
+| Capacitor eletrolítico 100µF 16V | 1 (por sensor) | Estabilização NRF24 |
+| Resistor 4.7kΩ | 1 (por sensor) | Divisor de tensão ECHO |
+| Resistor 9.4kΩ (ou 10kΩ) | 1 (por sensor) | Divisor de tensão ECHO |
+| Resistor 10kΩ | 2 (por sensor) | Divisor de tensão bateria |
+| Caixa plástica IP65 | 1 (por sensor) | Proteção contra umidade |
 | Fios e conectores | - | Interligação |
 
 ### Concentrador ESP32
@@ -76,6 +76,7 @@ Este documento detalha todos os componentes de hardware utilizados no projeto, i
 | GND | GND | Terra |
 
 **Observações importantes:**
+
 - Usar **Hardware SPI** (mais rápido e confiável que Software SPI)
 - Capacitor 100µF **obrigatório** entre VCC e GND do NRF24
 - Fios curtos (< 10cm) entre ESP32 e NRF24
@@ -124,6 +125,7 @@ JSN-SR04M ECHO (5V) ───[4.7kΩ]───┬─── GPIO 25 (3.3V)
 ```
 
 **Cálculo do divisor:**
+
 ```
 Vout = Vin × (R2 / (R1 + R2))
 Vout = 5V × (9.4kΩ / (4.7kΩ + 9.4kΩ))
@@ -133,12 +135,14 @@ Vout ≈ 3.33V ✓ (seguro para ESP32)
 ```
 
 **Por que o divisor é necessário?**
+
 - JSN-SR04M opera em 5V e envia sinal de 5V no ECHO
 - ESP32 GPIO opera em 3.3V (máximo tolerado)
 - Sem divisor, o ESP32 pode ser danificado permanentemente
 - O divisor reduz 5V para ~3.3V de forma segura
 
 **Alternativa com resistores mais comuns:**
+
 ```
 R1 = 4.7kΩ, R2 = 10kΩ (valores comerciais)
 Vout = 5V × (10 / (4.7 + 10)) = 3.40V ✓ (ainda seguro)
@@ -185,6 +189,7 @@ Bateria (-) ───────────┴─── GND
 ```
 
 **Cálculo da tensão real:**
+
 ```
 Vreal = (leitura_ADC / 4095) × 3.3V × 2
 
@@ -196,6 +201,7 @@ Exemplo:
 ```
 
 **Por que multiplicar por 2?**
+
 - O divisor reduz a tensão pela metade
 - Para obter o valor real, multiplicamos por 2
 - Isso permite medir baterias de até ~6.6V (3.3V × 2)
@@ -235,6 +241,7 @@ Exemplo:
 | GND | GND | Terra |
 
 **Observações:**
+
 - Mesma configuração do sensor
 - Capacitor 100µF **obrigatório**
 - Alimentação 3.3V estável
@@ -252,10 +259,12 @@ USB 5V ──→ ESP32 (via VIN ou pino 5V)
 ```
 
 **Vantagens:**
+
 - Simples para testes
 - Não precisa se preocupar com bateria
 
 **Desvantagens:**
+
 - Não permite mobilidade
 - Não economiza energia
 
@@ -268,6 +277,7 @@ LiPo 3.7V ──→ TP4056 (carregador) ──→ AMS1117-3.3 ──→ ESP32 (3
 ```
 
 **Componentes adicionais:**
+
 - TP4056 (módulo carregador LiPo com USB)
 - AMS1117-3.3 (regulador de tensão 3.3V)
 - Bateria LiPo 18650 (3.7V, 2000-3000mAh)
@@ -281,18 +291,18 @@ LiPo 3.7V ──→ TP4056 (carregador) ──→ AMS1117-3.3 ──→ ESP32 (3
 | Média com sleep 5min | ~2mA | - |
 
 **Autonomia com bateria 2000mAh:**
+
 ```
 Autonomia = 2000mAh / 2mA = 1000h ≈ 41 dias
 ```
 
 **Dicas para economizar bateria:**
+
 - Aumentar intervalo de sleep (300s = 5min, 600s = 10min)
 - Reduzir número de leituras (3 em vez de 5)
 - Usar `radio.powerDown()` antes de dormir
 - Desativar Wi-Fi no sensor (só usa NRF24)
 - Usar ESP32 com modo deep sleep real (não light sleep)
-
----
 
 ### Concentrador ESP32
 
@@ -303,6 +313,7 @@ USB 5V ──→ ESP32 (via VIN ou pino 5V)
 ```
 
 **Características:**
+
 - Alimentação contínua
 - Não precisa economizar bateria
 - USB de qualidade (fonte oficial ou certificada)
@@ -315,12 +326,14 @@ USB 5V ──→ ESP32 (via VIN ou pino 5V)
 ### Sensor ESP32
 
 **Caixa sugerida:**
+
 - Caixa plástica impermeável (IP65 ou superior)
 - Tamanho mínimo: 10cm × 8cm × 5cm
 - Furo para sensor JSN-SR04M (25mm diâmetro)
 - Furo para antena NRF24 (opcional)
 
 **Layout interno:**
+
 ```
 ┌─────────────────────────────┐
 │  ┌──────┐                   │
@@ -341,6 +354,7 @@ USB 5V ──→ ESP32 (via VIN ou pino 5V)
 ```
 
 **Posicionamento na caixa d'água:**
+
 - Sensor ultrassônico apontando para baixo
 - Mínimo 10cm acima do nível máximo da água (zona cega do sensor)
 - Centralizado na tampa
@@ -350,6 +364,7 @@ USB 5V ──→ ESP32 (via VIN ou pino 5V)
 ### Concentrador ESP32
 
 **Localização ideal:**
+
 - Perto da caixa d'água (alcance NRF24)
 - Perto de tomada USB
 - Protegido contra umidade
@@ -382,8 +397,8 @@ USB 5V ──→ ESP32 (via VIN ou pino 5V)
 | ESP32 DevKit V1 (38 pinos) | R$ 35 - 50 |
 | NRF24L01+ PA LNA (com antena) | R$ 30 - 40 |
 | Capacitor 100µF 16V | R$ 1 |
-| Cabo USB + fonte 5V 2A | R$ 20 - 30 |
-| Caixa plástica | R$ 10 - 15 |
+- Cabo USB + fonte 5V 2A | R$ 20 - 30 |
+- Caixa plástica | R$ 10 - 15 |
 | **Total concentrador** | **R$ 95 - 135** |
 
 ### Backend
@@ -391,9 +406,9 @@ USB 5V ──→ ESP32 (via VIN ou pino 5V)
 | Item | Preço Estimado |
 |---|---|
 | Raspberry Pi 3B+ (ou 4B) | R$ 250 - 400 |
-| Cartão SD 32GB Classe 10 | R$ 30 - 40 |
-| Fonte oficial 5V 2.5A | R$ 50 - 70 |
-| Case com dissipador | R$ 30 - 50 |
+- Cartão SD 32GB Classe 10 | R$ 30 - 40 |
+- Fonte oficial 5V 2.5A | R$ 50 - 70 |
+- Case com dissipador | R$ 30 - 50 |
 | **Total backend** | **R$ 360 - 560** |
 
 ### Custo Total do Projeto (1 sensor + 1 concentrador + backend)
@@ -499,25 +514,3 @@ VCC do JSN-SR04M: deve ser 5V ± 0.2V
 # Deve ser metade da tensão da bateria
 # Exemplo: bateria 4.2V → ponto médio 2.1V
 ```
-
-### Teste 4: Verificar Comunicação NRF24
-
-```bash
-# No Serial Monitor do Arduino IDE
-# Deve aparecer: "[NRF24] ✅ Inicializado e escutando."
-# Se aparecer erro, verificar fiação e capacitor
-```
-
----
-
-## 📚 Arquivos Relacionados
-
-- [01_Arquitetura.md](01_Arquitetura.md) - Visão geral do sistema
-- [03_Protocolos.md](03_Protocolos.md) - Protocolos de comunicação
-- [04_Calculos.md](04_Calculos.md) - Fórmulas geométricas
-- [05_Seguranca.md](05_Seguranca.md) - Boas práticas de segurança
-- [06_Sensor_Code.md](06_Sensor_Code.md) - Código fonte do sensor
-- [07_Concentrador_Code.md](07_Concentrador_Code.md) - Código fonte do concentrador
-- [08_Backend_Code.md](08_Backend_Code.md) - Scripts Python
-- [09_Grafana.md](09_Grafana.md) - Configuração do dashboard
-- [10_Troubleshooting.md](10_Troubleshooting.md) - Problemas comuns

@@ -4,8 +4,6 @@
 
 Sistema IoT completo para monitoramento de nível de água em caixas d'água residenciais ou comerciais, composto por 4 camadas principais que trabalham em conjunto para coletar, processar, armazenar e visualizar dados em tempo real.
 
----
-
 ## 🏗️ Divisão do Projeto em Camadas
 
 ### Camada 1: Sensoriamento (ESP32 Sensor)
@@ -56,7 +54,7 @@ Sistema IoT completo para monitoramento de nível de água em caixas d'água res
 
 **Características:**
 - Suporte a múltiplos sensores (até 6 simultâneos)
-- Cálculos geométricos complexos (tronco de cone)
+- Cálculos geométricos complexos (cilindro, retangular, tronco de cone)
 - Fila de mensagens quando offline
 - Reconexão automática ao MQTT
 - Alertas inteligentes (apenas quando nível está baixando)
@@ -268,11 +266,10 @@ casa/caixa_agua/config/set
 ```json
 {
   "sensorId": 1,
-  "formato": 2,
-  "diametroSuperiorCm": 152.0,
-  "diametroInferiorCm": 116.0,
-  "alturaMaxCm": 97.0,
-  "alturaMinCm": 31.0,
+  "formato": 1,
+  "diametroSuperiorCm": 138.0,
+  "alturaMaxCm": 70.0,
+  "alturaMinCm": 10.0,
   "sleepTimeSec": 300,
   "numLeituras": 5
 }
@@ -283,6 +280,7 @@ casa/caixa_agua/config/set
 - Concentrador assina e processa
 - Salva no NVS do ESP32
 - Permite configurar múltiplos sensores independentemente
+- Suporta diferentes tipos/formatos de caixa d'água
 
 ---
 

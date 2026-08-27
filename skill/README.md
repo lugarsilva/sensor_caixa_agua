@@ -6,7 +6,7 @@ Sistema IoT completo para monitoramento de nível de água em caixas d'água res
 
 ## 🏗️ Componentes do Sistema
 
-1. **Sensor ESP32** - Coleta dados de nível e bateria
+1. **Sensor ESP32** - Coleta dados de nível e bateria (1 sensor ativo atualmente, sistema escalável para até 6 sensores)
 2. **Concentrador ESP32** - Processa dados e envia via MQTT
 3. **Backend Raspberry Pi** - Recebe dados e armazena no SQLite
 4. **Frontend Grafana** - Dashboard profissional com visualizações
@@ -61,14 +61,13 @@ projeto/
 └── documentacao/
 └── (esta documentação)
 
-
 ## 🔧 Requisitos
 
 ### Hardware
 - 1x ESP32 (concentrador)
-- 1-3x ESP32 (sensores)
-- 1-3x NRF24L01+ PA LNA
-- 1-3x JSN-SR04M (ultrassônico)
+- 1x ESP32 (sensor) - escalável para até 6 sensores
+- 1x NRF24L01+ PA LNA (por sensor)
+- 1x JSN-SR04M (ultrassônico) (por sensor)
 - 1x Raspberry Pi 3B+ ou superior
 - Capacitores 47-100µF (para NRF24)
 - Resistores para divisor de tensão (ECHO)

@@ -29,6 +29,7 @@ Antes de calcular o volume, é essencial entender as três alturas utilizadas pe
     │    ║               ║    │  ← alturaUtil (altura útil)
     │    ║               ║    │
     │    ║               ║    │
+    │    ║               ║    │
     │    ╚═══════════════╝    │
     │                         │
     └─────────────────────────┘  ← Fundo da Caixa (alturaMaxCm)
@@ -364,7 +365,7 @@ Passo 6: Volume (tronco de cone)
   Volume = (3.14159 × 49 / 3) × (3364 + 4138.88 + 5092.25)
   Volume = 51.31 × 12595.13
   Volume = 646.254 cm³
-  
+
 Passo 7: Converter para litros
   Volume = 646.254 / 1000 = 646 L
 ```
@@ -443,6 +444,82 @@ alturaMinCm = "pescoço" da caixa + folga da boia
 - Evita que a água encoste no sensor ultrassônico
 - Respeita a zona cega do sensor (2-10 cm)
 - Permite margem para a boia mecânica atuar
+
+---
+
+## 🔗 Sistema de Caixas Interligadas
+
+### Descrição
+
+Quando múltiplas caixas d'água são interligadas na parte inferior, elas compartilham o mesmo nível de água. Nesse caso, o volume total do sistema é a soma dos volumes de cada caixa individual naquele nível comum de água.
+
+Para caixas cilindricas de mesma altura, esse cálculo pode ser simplificado tratando o sistema como um único cilindro equivalente.
+
+### Cálculo do Volume Total
+
+Dadas n caixas cilíndricas com diâmetros d₁, d₂, ..., dₙ e mesma altura H, o volume total para uma altura de água h (medida do fundo) é:
+
+```
+V_total = Σ [π × (d_i/2)² × h] = π × h × Σ [(d_i/2)²]
+```
+
+Este é equivalente ao volume de um único cilindro com diâmetro equivalente D_eq, onde:
+
+```
+D_eq = √(Σ [d_i²])
+```
+
+### Configuração no Sistema
+
+Para usar esse sistema com um único sensor (que mede o nível comum de água):
+
+1. Calcule o diâmetro equivalente: D_eq = √(Σ [d_i²])
+2. Configure o sensor como uma caixa **cilíndrica perfeita** (formato = 1) com:
+   - `diametroSuperiorCm` = D_eq
+   - `diametroInferiorCm` = D_eq
+   - `alturaMaxCm` = altura total das caixas (mesma para todas)
+   - `alturaMinCm` = distância do sensor à água quando cheia (folga de segurança)
+
+### Exemplo: Seu Sistema (2×1000L + 1×500L Acqualimp)
+
+**Dados fornecidos:**
+- Caixa 1000L: diametro = 138 cm, altura = 70 cm (2 unidades)
+- Caixa 500L: diametro = 107 cm, altura = 70 cm (1 unidade)
+
+**Cálculo do diâmetro equivalente:**
+```
+D_eq = √(2 × 138² + 1 × 107²)
+     = √(2 × 19044 + 11449)
+     = √(38088 + 11449)
+     = √49537
+     ≈ 222.57 cm
+```
+
+**Configuração MQTT para o sensor:**
+```json
+{
+  "sensorId": 1,
+  "formato": 1,
+  "diametroSuperiorCm": 222.57,
+  "diametroInferiorCm": 222.57,
+  "alturaMaxCm": 70.0,
+  "alturaMinCm": 10.0,
+  "sleepTimeSec": 300,
+  "numLeituras": 5
+}
+```
+
+**Observações importantes:**
+- Essa abordagem funciona perfeitamente quando todas as caixas interligadas têm a **mesma altura**.
+- Para caixas de alturas diferentes ou interligações mais complexas, pode ser necessário calcular o volume somando as contribuições individuais de cada caixa (o que exigiria modificação no firmware).
+- O `alturaMinCm` deve ser ajustado de acordo com a instalação física do sensor (geralmente entre 5-15 cm, respeitando a zona cega do sensor ultrassônico).
+
+### Flexibilidade para Diferentes Cenários
+
+O sistema mantém total flexibilidade para:
+- **Sensores múltiplos**: Cada sensor pode monitorar um sistema interligado diferente
+- **Tipos de caixa misturados**: Em um mesmo sistema interligado, é possível ter caixas retangulares, cilíndricas e cônicas, desde que o cálculo do volume total seja adaptado (neste caso, recomendamos calcular o volume de cada caixa individualmente e somar)
+- **Expansão futura**: Fácil de adicionar ou remover caixas do sistema interligado recalculando D_eq
 
 ---
 
@@ -585,195 +662,6 @@ O sistema envia alertas (Telegram/OneSignal) **apenas quando o nível está baix
 - Evita alertas desnecessários quando a caixa está enchendo
 - Foca no problema real: falta de água
 - Reduz fadiga de alertas
-
----
-
-## 🔢 Exemplos Completos de Cálculo
-
-### Exemplo 1: Fortlev 1000L - Caixa Cheia
-
-**Configuração:**
-```json
-{
-  "formato": 2,
-  "diametroSuperiorCm": 152.0,
-  "diametroInferiorCm": 116.0,
-  "alturaMaxCm": 97.0,
-  "alturaMinCm": 31.0
-}
-```
-
-**Leitura do sensor:** `distanciaCm` = 35 cm
-
-**Cálculos:**
-```
-alturaAguaCm = 97 - 35 = 62 cm
-alturaUtil = 97 - 31 = 66 cm
-percentual = (62 / 66) × 100 = 93.9%
-status = "cheia"
-
-r_inf = 58 cm
-r_sup = 76 cm
-r_agua = 58 + (76 - 58) × (62 / 66) = 58 + 18 × 0.939 = 74.9 cm
-
-Volume = (π × 62 / 3) × (58² + 58 × 74.9 + 74.9²)
-Volume = 64.93 × (3364 + 4344.2 + 5610.01)
-Volume = 64.93 × 13318.21
-Volume = 864.752 cm³
-Volume = 865 L
-```
-
-**Resultado:** 865 L (93.9%) - **cheia** ✓
-
----
-
-### Exemplo 2: Fortlev 1000L - Caixa Normal
-
-**Leitura do sensor:** `distanciaCm` = 55 cm
-
-**Cálculos:**
-```
-alturaAguaCm = 97 - 55 = 42 cm
-percentual = (42 / 66) × 100 = 63.6%
-status = "normal"
-
-r_agua = 58 + 18 × (42 / 66) = 58 + 11.45 = 69.45 cm
-
-Volume = (π × 42 / 3) × (58² + 58 × 69.45 + 69.45²)
-Volume = 43.98 × (3364 + 4028.1 + 4823.3)
-Volume = 43.98 × 12215.4
-Volume = 537.271 cm³
-Volume = 537 L
-```
-
-**Resultado:** 537 L (63.6%) - **normal** ✓
-
----
-
-### Exemplo 3: Fortlev 1000L - Caixa Baixa
-
-**Leitura do sensor:** `distanciaCm` = 75 cm
-
-**Cálculos:**
-```
-alturaAguaCm = 97 - 75 = 22 cm
-percentual = (22 / 66) × 100 = 33.3%
-status = "baixo"
-
-r_agua = 58 + 18 × (22 / 66) = 58 + 6 = 64 cm
-
-Volume = (π × 22 / 3) × (58² + 58 × 64 + 64²)
-Volume = 23.04 × (3364 + 3712 + 4096)
-Volume = 23.04 × 11172
-Volume = 257.384 cm³
-Volume = 257 L
-```
-
-**Resultado:** 257 L (33.3%) - **baixo** ⚠️
-
----
-
-### Exemplo 4: Fortlev 1000L - Caixa Crítica
-
-**Leitura do sensor:** `distanciaCm` = 90 cm
-
-**Cálculos:**
-```
-alturaAguaCm = 97 - 90 = 7 cm
-percentual = (7 / 66) × 100 = 10.6%
-status = "critico"
-
-r_agua = 58 + 18 × (7 / 66) = 58 + 1.91 = 59.91 cm
-
-Volume = (π × 7 / 3) × (58² + 58 × 59.91 + 59.91²)
-Volume = 7.33 × (3364 + 3474.78 + 3589.21)
-Volume = 7.33 × 10427.99
-Volume = 76.437 cm³
-Volume = 76 L
-```
-
-**Resultado:** 76 L (10.6%) - **critico** 🚨
-
----
-
-## ⚠️ Troubleshooting de Cálculos
-
-### Problema 1: Volume Negativo
-
-**Sintoma:** `volume_litros: -408`
-
-**Causa:** `alturaMaxCm` configurado com valor errado (ex: 0.97 em vez de 97.0)
-
-**Solução:** Verificar unidades - todos os valores devem estar em **centímetros**, não metros.
-
-```json
-// ❌ ERRADO
-"alturaMaxCm": 0.97
-
-// ✅ CORRETO
-"alturaMaxCm": 97.0
-```
-
----
-
-### Problema 2: Volume Muito Alto (ex: 1800L em caixa de 1000L)
-
-**Sintoma:** Volume calculado maior que a capacidade real da caixa
-
-**Causa:** Configuração não foi salva no NVS do ESP32
-
-**Solução:**
-1. Enviar JSON de configuração via MQTT
-2. Verificar logs do concentrador: `[NVS] Perfil salvo com sucesso`
-3. Reiniciar o sensor para forçar nova leitura
-4. Se persistir, limpar NVS manualmente
-
----
-
-### Problema 3: Percentual Sempre 0%
-
-**Sintoma:** `percentual: 0` mesmo com água na caixa
-
-**Causa:** `alturaUtil` é zero ou negativo
-
-**Solução:** Verificar se `alturaMaxCm > alturaMinCm`
-
-```json
-// ❌ ERRADO (alturaMaxCm < alturaMinCm)
-"alturaMaxCm": 30.0,
-"alturaMinCm": 97.0
-
-// ✅ CORRETO
-"alturaMaxCm": 97.0,
-"alturaMinCm": 31.0
-```
-
----
-
-### Problema 4: Volume Constante com Leituras Diferentes
-
-**Sintoma:** Leituras diferentes (ex: 48cm e 85cm) geram o mesmo volume
-
-**Causa:** Configuração antiga ainda no NVS (valores padrão do código)
-
-**Solução:**
-1. Enviar nova configuração via MQTT
-2. Verificar logs: `[NVS] ✅ Perfil encontrado no NVS`
-3. Se aparecer `[NVS] ⚠️ Perfil NÃO encontrado`, a config não foi salva
-
----
-
-### Problema 5: Leituras Instáveis (variação grande)
-
-**Sintoma:** Volume varia muito entre leituras consecutivas
-
-**Causa:** Sensor captando ruído ou ondulações
-
-**Solução:**
-1. Aumentar `numLeituras` de 5 para 10
-2. Verificar se o sensor está bem fixado
-3. Limpar o transdutor do sensor
-4. Verificar se há objetos flutuantes na água
 
 ---
 

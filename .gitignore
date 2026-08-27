@@ -21,3 +21,4 @@ build/
 # Configurações do Arduino IDE
 preferences.txt
 /export_chat
+dados_de_sessao_hermes.txt
