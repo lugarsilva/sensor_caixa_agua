@@ -35,8 +35,8 @@ const int   DAYLIGHT_OFFSET_SEC = 0;
 // ============================================================
 //  CONFIGURAÇÕES DO NRF24L01+
 // ============================================================
-#define NRF24_CE_PIN   4
-#define NRF24_CSN_PIN  5
+#define NRF24_CE_PIN   5
+#define NRF24_CSN_PIN  4
 const uint8_t NRF24_CHANNEL = 76;
 
 const uint8_t ENDERECO_CONCENTRADOR[] = "RCVR1";
@@ -615,10 +615,10 @@ void processarMensagensRF24() {
       
       verificarMudancaStatus(msg.sensorId, status, litros);
       
-      if (mqttClient.connected()) {
-        String statusTopic = String(MQTT_TOPIC_STATUS) + "/" + String(msg.sensorId);
-        mqttClient.publish(statusTopic.c_str(), status.c_str(), true);
-      }
+      // if (mqttClient.connected()) {
+      //   String statusTopic = String(MQTT_TOPIC_STATUS) + "/" + String(msg.sensorId);
+      //   mqttClient.publish(statusTopic.c_str(), status.c_str(), true);
+      // }
     }
   }
 }
