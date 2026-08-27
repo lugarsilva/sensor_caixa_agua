@@ -20,3 +20,4 @@ build/
 
 # Configurações do Arduino IDE
 preferences.txt
+/export_chat
