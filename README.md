@@ -163,7 +163,7 @@ O sistema é capaz de:
 | Capacitor 100µF 16V | 1 | Estabilização do NRF24 |
 | Cabo USB + fonte 5V 2A | 1 | Alimentação contínua |
 
-### Backend
+### Relatorio
 
 | Componente | Quantidade | Descrição |
 |---|---|---|
@@ -171,13 +171,6 @@ O sistema é capaz de:
 | Cartão SD 32GB Classe 10 | 1 | Armazenamento |
 | Fonte oficial 5V 2.5A | 1 | Alimentação estável |
 | Case com dissipador | 1 | Proteção térmica |
-
-### Custo Estimado
-
-- **Sensor:** R$ 120 - 165 (por unidade)
-- **Concentrador:** R$ 95 - 135
-- **Backend:** R$ 360 - 560
-- **Total (1 sensor + concentrador + backend):** R$ 575 - 860
 
 ---
 
@@ -276,7 +269,7 @@ cd /opt/caixa_agua
 5. Copiar scripts Python:
 ```bash
 # Copiar mqtt_listener.py e boot_notifier.py
-# (veja documentação detalhada em docs/08_Backend_Code.md)
+# (veja documentação detalhada em skill/08_Backend_Code.md)
 ```
 
 6. Criar banco de dados:
@@ -301,7 +294,7 @@ EOF
 7. Configurar serviços systemd:
 ```bash
 # Criar arquivos de serviço
-# (veja documentação detalhada em docs/08_Backend_Code.md)
+# (veja documentação detalhada em skill/08_Backend_Code.md)
 
 systemctl daemon-reload
 systemctl enable mqtt_listener.service
@@ -321,7 +314,7 @@ systemctl restart grafana-server
 2. Acessar Grafana: `http://<IP_DO_RASPBERRY>:3001`
 3. Login: `admin` / `admin` (trocar senha)
 4. Adicionar Data Source SQLite com path: `/opt/caixa_agua/caixa_agua.db`
-5. Importar dashboards (veja `docs/09_Grafana.md`)
+5. Importar dashboards (veja `skill/09_Grafana.md`)
 
 ---
 
@@ -411,25 +404,25 @@ sqlite3 /opt/caixa_agua/caixa_agua.db ".backup /tmp/backup.db"
 ### Dashboard Principal
 
 <!-- Adicione screenshots reais do seu dashboard aqui -->
-![Dashboard Principal](docs/images/dashboard_principal.png)
+![Dashboard Principal](skill/images/dashboard_principal.png)
 *Dashboard principal com medidor de nível, gráfico histórico e status*
 
 ### Gráfico de Histórico
 
 <!-- Adicione screenshots reais do seu dashboard aqui -->
-![Gráfico Histórico](docs/images/grafico_historico.png)
+![Gráfico Histórico](skill/images/grafico_historico.png)
 *Evolução do volume de água ao longo do tempo*
 
 ### Monitor de Bateria
 
 <!-- Adicione screenshots reais do seu dashboard aqui -->
-![Monitor Bateria](docs/images/monitor_bateria.png)
+![Monitor Bateria](skill/images/monitor_bateria.png)
 *Monitoramento da tensão da bateria dos sensores*
 
 ### Hardware Montado
 
 <!-- Adicione fotos reais do seu hardware aqui -->
-![Sensor Montado](docs/images/sensor_montado.jpg)
+![Sensor Montado](skill/images/sensor_montado.jpg)
 *Sensor ESP32 montado na tampa da caixa d'água*
 
 ---
@@ -453,7 +446,7 @@ caixa-agua-monitor/
 │       ├── secrets.h                  ← ⚠️ NÃO vai para o GitHub
 │       └── secrets.example.h          ← Template público
 │
-├── backend/
+├── relatorio/
 │   ├── mqtt_listener.py               ← Listener MQTT (Raspberry Pi)
 │   ├── boot_notifier.py               ← Notificador de boot
 │   ├── backup.sh                      ← Script de backup automático
@@ -461,7 +454,7 @@ caixa-agua-monitor/
 │   ├── mqtt_listener.service          ← Serviço systemd
 │   └── boot_notifier.service          ← Serviço systemd
 │
-└── docs/
+└── skill/
     ├── 01_Arquitetura.md              ← Divisão do projeto
     ├── 02_Hardware.md                 ← Hardwares e pinagem
     ├── 03_Protocolos.md               ← Protocolos de comunicação
@@ -472,82 +465,26 @@ caixa-agua-monitor/
     ├── 08_Backend_Code.md             ← Scripts Python (detalhado)
     ├── 09_Grafana.md                  ← Configuração do dashboard
     ├── 10_Troubleshooting.md          ← Problemas comuns e soluções
-    └── images/                        ← Screenshots e fotos
-        ├── dashboard_principal.png
-        ├── grafico_historico.png
-        ├── monitor_bateria.png
-        └── sensor_montado.jpg
 ```
 
 ---
 
 ## 📚 Documentação Detalhada
 
-Para documentação completa e detalhada de cada componente, consulte a pasta `docs/`:
+Para documentação completa e detalhada de cada componente, consulte a pasta `skill/`:
 
 | Arquivo | Descrição |
 |---|---|
-| [01_Arquitetura.md](docs/01_Arquitetura.md) | Divisão do projeto e infraestrutura |
-| [02_Hardware.md](docs/02_Hardware.md) | Hardwares, pinagem e esquemas |
-| [03_Protocolos.md](docs/03_Protocolos.md) | Protocolos NRF24L01+ e MQTT |
-| [04_Calculos.md](docs/04_Calculos.md) | Fórmulas geométricas completas |
-| [05_Seguranca.md](docs/05_Seguranca.md) | Boas práticas de segurança |
-| [06_Sensor_Code.md](docs/06_Sensor_Code.md) | Código fonte do sensor |
-| [07_Concentrador_Code.md](docs/07_Concentrador_Code.md) | Código fonte do concentrador |
-| [08_Backend_Code.md](docs/08_Backend_Code.md) | Scripts Python do backend |
-| [09_Grafana.md](docs/09_Grafana.md) | Configuração do dashboard |
-| [10_Troubleshooting.md](docs/10_Troubleshooting.md) | Problemas comuns e soluções |
-
----
-
-## 🗺️ Roadmap
-
-### Versão 1.1 (Próxima)
-- [ ] Integração com Home Assistant
-- [ ] Controle de bomba d'água via GPIO
-- [ ] Alertas por e-mail (SMTP)
-- [ ] Suporte a criptografia AES-128 no NRF24
-
-### Versão 1.2
-- [ ] Previsão de consumo com machine learning
-- [ ] Interface web para configuração (sem MQTT Explorer)
-- [ ] Suporte a múltiplos Raspberry Pi (alta disponibilidade)
-- [ ] Exportação de dados para CSV/Excel
-
-### Versão 2.0
-- [ ] App mobile nativo (React Native)
-- [ ] Integração com assistentes de voz (Alexa, Google Assistant)
-- [ ] Suporte a outros sensores (pressão, temperatura)
-- [ ] Sistema de múltiplos usuários com permissões
-
----
-
-## 🤝 Contribuindo
-
-Contribuições são bem-vindas! Para contribuir:
-
-1. **Fork** o projeto
-2. Crie uma **branch** para sua feature (`git checkout -b feature/MinhaFeature`)
-3. **Commit** suas mudanças (`git commit -m 'Adiciona MinhaFeature'`)
-4. **Push** para a branch (`git push origin feature/MinhaFeature`)
-5. Abra um **Pull Request**
-
-### Diretrizes de Contribuição
-
-- Siga o estilo de código existente
-- Adicione comentários em português
-- Atualize a documentação quando necessário
-- Teste suas mudanças antes de submeter
-- Não inclua credenciais ou informações sensíveis
-
-### Reportando Bugs
-
-Ao reportar bugs, inclua:
-- Descrição clara do problema
-- Passos para reproduzir
-- Logs relevantes (Serial, journalctl)
-- Configurações do sistema
-- Screenshots se aplicável
+| [01_Arquitetura.md](skill/01_Arquitetura.md) | Divisão do projeto e infraestrutura |
+| [02_Hardware.md](skill/02_Hardware.md) | Hardwares, pinagem e esquemas |
+| [03_Protocolos.md](skill/03_Protocolos.md) | Protocolos NRF24L01+ e MQTT |
+| [04_Calculos.md](skill/04_Calculos.md) | Fórmulas geométricas completas |
+| [05_Seguranca.md](skill/05_Seguranca.md) | Boas práticas de segurança |
+| [06_Sensor_Code.md](skill/06_Sensor_Code.md) | Código fonte do sensor |
+| [07_Concentrador_Code.md](skill/07_Concentrador_Code.md) | Código fonte do concentrador |
+| [08_Backend_Code.md](skill/08_Backend_Code.md) | Scripts Python do backend |
+| [09_Grafana.md](skill/09_Grafana.md) | Configuração do dashboard |
+| [10_Troubleshooting.md](skill/10_Troubleshooting.md) | Problemas comuns e soluções |
 
 ---
 
@@ -598,40 +535,9 @@ Agradecimentos especiais à comunidade open source que torna projetos como este 
 
 ---
 
-## 📧 Contato
-
-**Autor:** Seu Nome  
-**Email:** seu.email@exemplo.com  
-**GitHub:** [@seu-usuario](https://github.com/seu-usuario)
-
-Para dúvidas, sugestões ou problemas:
-- Abra uma **Issue** neste repositório
-- Envie um **Pull Request** com melhorias
-- Entre em contato por email
-
----
-
-## ⭐ Se este projeto te ajudou...
-
-Se este projeto foi útil para você, considere:
-- Dar uma **⭐ estrela** no GitHub
-- **Compartilhar** com outras pessoas
-- **Contribuir** com melhorias
-- **Reportar bugs** para ajudar a melhorar
-
----
-
-## 📊 Estatísticas do Projeto
-
-![GitHub stars](https://img.shields.io/github/stars/seu-usuario/caixa-agua-monitor?style=social)
-![GitHub forks](https://img.shields.io/github/forks/seu-usuario/caixa-agua-monitor?style=social)
-![GitHub watchers](https://img.shields.io/github/watchers/seu-usuario/caixa-agua-monitor?style=social)
-
----
-
 <div align="center">
 
-**Feito com 💧 e ❤️ para monitorar o que é mais precioso: a água**
+**Feito com ❤️ para monitorar o que é mais precioso: a água 💧**
 
 [⬆ Voltar ao topo](#-sistema-de-monitoramento-de-caixa-dágua)
 
