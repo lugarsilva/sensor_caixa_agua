@@ -21,14 +21,10 @@
 - [Instalação](#-instalação)
 - [Configuração](#-configuração)
 - [Uso](#-uso)
-- [Screenshots](#-screenshots)
 - [Estrutura do Projeto](#-estrutura-do-projeto)
 - [Documentação Detalhada](#-documentação-detalhada)
-- [Roadmap](#-roadmap)
-- [Contribuindo](#-contribuindo)
 - [Licença](#-licença)
 - [Agradecimentos](#-agradecimentos)
-- [Contato](#-contato)
 
 ---
 
@@ -396,34 +392,6 @@ sqlite3 /opt/caixa_agua/caixa_agua.db ".backup /tmp/backup.db"
 # Backup automático (já configurado via cron)
 # Executa diariamente às 3h da manhã
 ```
-
----
-
-## 📸 Screenshots
-
-### Dashboard Principal
-
-<!-- Adicione screenshots reais do seu dashboard aqui -->
-![Dashboard Principal](skill/images/dashboard_principal.png)
-*Dashboard principal com medidor de nível, gráfico histórico e status*
-
-### Gráfico de Histórico
-
-<!-- Adicione screenshots reais do seu dashboard aqui -->
-![Gráfico Histórico](skill/images/grafico_historico.png)
-*Evolução do volume de água ao longo do tempo*
-
-### Monitor de Bateria
-
-<!-- Adicione screenshots reais do seu dashboard aqui -->
-![Monitor Bateria](skill/images/monitor_bateria.png)
-*Monitoramento da tensão da bateria dos sensores*
-
-### Hardware Montado
-
-<!-- Adicione fotos reais do seu hardware aqui -->
-![Sensor Montado](skill/images/sensor_montado.jpg)
-*Sensor ESP32 montado na tampa da caixa d'água*
 
 ---
 
