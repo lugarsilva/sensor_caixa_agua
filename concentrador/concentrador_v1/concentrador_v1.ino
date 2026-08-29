@@ -6,10 +6,16 @@
 *  CORREÇÃO CRÍTICA: DEFAULT_ALTURA_MAX_CM ajustado de 0.97 para 97.0
 *  ATUALIZAÇÃO: Configuração padrão para tanque cilíndrico equivalente 
 *               (2x1000L + 1x500L interligados = D_eq ≈ 222.57cm)
+*  NOVIDADE: Suporte a rede Wi-Fi de fallback (tenta rede primária, depois secundária)
 *  DEBUG: Logs detalhados em todos os cálculos e recebimento de config.
 * ============================================================
 */
 #include "secrets.h"  // ← Importa as credenciais do arquivo separado
+
+// IMPORTANTE: Para usar rede Wi-Fi de fallback, adicione ao seu arquivo secrets.h:
+// const char* WIFI_SSID_2 = "SEU_SSID_SECUNDARIO";
+// const char* WIFI_PASSWORD_2 = "SUA_SENHA_SECUNDARIO";
+
 #include <WiFi.h>
 #include <WiFiClientSecure.h>
 #include <SPI.h>
@@ -202,41 +208,106 @@ void mqttCallback(char* topic, byte* payload, unsigned int length) {
 }
 
 void setupWiFi() {
-  Serial.print("[WIFI] Conectando a ");
+  Serial.println("[WIFI] Tentando conectar à rede Wi-Fi...");
+  
+  // Tentativa 1: Rede primária
+  Serial.print("[WIFI] Tentativa 1: ");
   Serial.println(WIFI_SSID);
   WiFi.mode(WIFI_STA);
   WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
   int tentativas = 0;
-  while (WiFi.status() != WL_CONNECTED && tentativas < 30) {
+  while (WiFi.status() != WL_CONNECTED && tentativas < 15) { // 15 * 500ms = 7.5s
     delay(500);
     Serial.print(".");
     tentativas++;
   }
+  
   if (WiFi.status() == WL_CONNECTED) {
-    Serial.println(" OK!");
+    Serial.println(" OK! Conectado à rede primária.");
     Serial.print("[WIFI] IP: ");
     Serial.println(WiFi.localIP());
     configTime(GMT_OFFSET_SEC, DAYLIGHT_OFFSET_SEC, NTP_SERVER);
-  } else {
-    Serial.println(" FALHA!");
+    return;
   }
+  
+  // Tentativa 2: Rede secundária
+  Serial.println("\n[WIFI] Falha na rede primária. Tentando rede secundária...");
+  Serial.print("[WIFI] Tentativa 2: ");
+  Serial.println(WIFI_SSID_2); // Definido em secrets.h
+  WiFi.disconnect(); // Garantir estado limpo
+  WiFi.begin(WIFI_SSID_2, WIFI_PASSWORD_2);
+  tentativas = 0;
+  while (WiFi.status() != WL_CONNECTED && tentativas < 15) {
+    delay(500);
+    Serial.print(".");
+    tentativas++;
+  }
+  
+  if (WiFi.status() == WL_CONNECTED) {
+    Serial.println(" OK! Conectado à rede secundária.");
+    Serial.print("[WIFI] IP: ");
+    Serial.println(WiFi.localIP());
+    configTime(GMT_OFFSET_SEC, DAYLIGHT_OFFSET_SEC, NTP_SERVER);
+    return;
+  }
+  
+  // Se ambas falharem
+  Serial.println("\n[WIFI] ❌ FALHA: Não foi possível conectar a nenhuma rede Wi-Fi!");
+  Serial.println("[WIFI] O dispositivo continuará tentando reconectar em segundo plano.");
 }
 
 bool checkWiFi() {
   unsigned long now = millis();
   if (now - lastWiFiCheck < WIFI_CHECK_INTERVAL) return WiFi.status() == WL_CONNECTED;
   lastWiFiCheck = now;
-  if (WiFi.status() != WL_CONNECTED) {
-    Serial.println("[WIFI] Reconectando...");
-    WiFi.disconnect();
-    WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
-    int tentativas = 0;
-    while (WiFi.status() != WL_CONNECTED && tentativas < 10) {
-      delay(500);
-      tentativas++;
-    }
+  
+  if (WiFi.status() == WL_CONNECTED) {
+    return true; // Já está conectado
   }
-  return WiFi.status() == WL_CONNECTED;
+  
+  Serial.println("[WIFI] Tentando reconectar...");
+  
+  // Tentativa 1: Rede primária
+  Serial.print("[WIFI] Tentativa 1 (primária): ");
+  Serial.println(WIFI_SSID);
+  WiFi.disconnect();
+  WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+  int tentativas = 0;
+  while (WiFi.status() != WL_CONNECTED && tentativas < 10) {
+    delay(500);
+    Serial.print(".");
+    tentativas++;
+  }
+  
+  if (WiFi.status() == WL_CONNECTED) {
+    Serial.println(" OK! Reconectado à rede primária.");
+    Serial.print("[WIFI] IP: ");
+    Serial.println(WiFi.localIP());
+    return true;
+  }
+  
+  // Tentativa 2: Rede secundária
+  Serial.println("\n[WIFI] Falha na rede primária. Tentando rede secundária...");
+  Serial.print("[WIFI] Tentativa 2 (secundária): ");
+  Serial.println(WIFI_SSID_2);
+  WiFi.disconnect();
+  WiFi.begin(WIFI_SSID_2, WIFI_PASSWORD_2);
+  tentativas = 0;
+  while (WiFi.status() != WL_CONNECTED && tentativas < 10) {
+    delay(500);
+    Serial.print(".");
+    tentativas++;
+  }
+  
+  if (WiFi.status() == WL_CONNECTED) {
+    Serial.println(" OK! Reconectado à rede secundária.");
+    Serial.print("[WIFI] IP: ");
+    Serial.println(WiFi.localIP());
+    return true;
+  }
+  
+  Serial.println("[WIFI] ❌ Falha ao reconectar a ambas as redes.");
+  return false;
 }
 
 unsigned long getTimestamp() {
@@ -605,16 +676,6 @@ void processarFila() {
   // Como processamos sequencialmente e paramos na primeira falha, 
   // neste caso simples vamos apenas limpar o arquivo após sucesso total
   if (processadas > 0) {
-    File tempFile = LittleFS.open("/fila_temp.jsonl", "w");
-    if (tempFile) {
-      // Copia linhas não processadas (nesse caso, como processamos todas que pudemos,
-      // e paramos apenas se houver falha de MQTT, vamos assumir que queremos manter
-      // as não processadas para tentar novamente depois)
-      // Para simplificar, vamos apenas limpar a fila após processar com sucesso
-      // Uma implementação mais robusta manteria um checkpoint
-    }
-    tempFile.close();
-    
     LittleFS.remove("/fila.jsonl");
     Serial.println("[LittleFS] 🗑️ Fila limpa após processamento bem-sucedido");
   }
@@ -627,10 +688,9 @@ void setup() {
   Serial.begin(115200);
   delay(1000);
   
-  Serial.println("\n" + String(50, "="));
+  Serial.println(String(50, '='));
   Serial.println("  CONCENTRADOR DE NÍVEL DE ÁGUA - ETAPA 2");
-  Serial.println("  ESP32 + NRF24L01+ + Wi-Fi + MQTT + LittleFS");
-  Serial.println(String(50, "="));
+  Serial.println(String(50, '='));
   
   // Inicializa sistemas
   setupWiFi();
